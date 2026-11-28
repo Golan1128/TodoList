@@ -95,7 +95,7 @@ namespace QuickTodo
 
         private void ToggleList()
         {
-            if (window.EditingNote)
+            if (window.EditingTask)
             {
                 return;
             }

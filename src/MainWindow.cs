@@ -10,6 +10,8 @@ namespace QuickTodo
 {
     internal sealed class MainWindow : Form
     {
+        private const int TitleLimit = 200;
+        private const int NoteLimit = 2000;
         private readonly TodoStore store;
         private readonly List<TodoItem> items;
         private readonly TextBox titleInput;
@@ -63,12 +65,12 @@ namespace QuickTodo
             composer.RowStyles.Add(new RowStyle(SizeType.Absolute, Appearance.Px(37)));
             layout.Controls.Add(composer, 0, 0);
 
-            titleInput = CreateInput("TaskTitle", "添加待办事项", 200);
+            titleInput = CreateInput("TaskTitle", "添加待办事项", TitleLimit);
             var titleField = CreateField(titleInput, Appearance.Insets(0, 0, 0, 7));
             composer.Controls.Add(titleField, 0, 0);
             composer.SetColumnSpan(titleField, 2);
 
-            noteInput = CreateInput("TaskNote", "备注（可选）", 2000);
+            noteInput = CreateInput("TaskNote", "备注（可选）", NoteLimit);
             composer.Controls.Add(CreateField(noteInput, Appearance.Insets(0, 0, 8, 0)), 0, 1);
 
             var add = Appearance.Button("添加", true);
@@ -115,11 +117,11 @@ namespace QuickTodo
             FitRows();
         }
 
-        internal bool EditingNote { get; private set; }
+        internal bool EditingTask { get; private set; }
 
         internal void ShowTasks()
         {
-            if (EditingNote)
+            if (EditingTask)
             {
                 return;
             }
@@ -183,7 +185,7 @@ namespace QuickTodo
             {
                 Dock = DockStyle.Fill,
                 BackColor = Color.White,
-                Padding = Appearance.Insets(10, 8, 10, 0)
+                Padding = Appearance.Insets(10, 8, 10, input.Multiline ? 8 : 0)
             };
             border.Controls.Add(surface);
             surface.Controls.Add(input);
@@ -221,7 +223,7 @@ namespace QuickTodo
 
         private TaskRow CreateRow(TodoItem item)
         {
-            var row = new TaskRow(item, SaveItems, EditNote, DeleteTask);
+            var row = new TaskRow(item, SaveItems, EditTask, DeleteTask);
             taskDrag.Attach(row.DragHandle, row);
             dragTip.SetToolTip(row.DragHandle, "拖动调整顺序");
             return row;
@@ -279,16 +281,16 @@ namespace QuickTodo
             list.ResumeLayout();
         }
 
-        private void EditNote(TodoItem item)
+        private bool EditTask(TodoItem item)
         {
             using (var editor = new Form
             {
-                Text = "备注",
+                Text = "编辑事项",
                 Font = Appearance.Text,
                 AutoScaleMode = AutoScaleMode.None,
                 ForeColor = Appearance.Ink,
                 BackColor = Appearance.Background,
-                ClientSize = Appearance.Size(365, 190),
+                ClientSize = Appearance.Size(365, 268),
                 FormBorderStyle = FormBorderStyle.FixedDialog,
                 StartPosition = FormStartPosition.CenterParent,
                 MinimizeBox = false,
@@ -301,26 +303,37 @@ namespace QuickTodo
                     Dock = DockStyle.Fill,
                     Padding = new Padding(Appearance.Px(14)),
                     ColumnCount = 1,
-                    RowCount = 2
+                    RowCount = 5
                 };
                 layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                layout.RowStyles.Add(new RowStyle(SizeType.Absolute, Appearance.Px(25)));
+                layout.RowStyles.Add(new RowStyle(SizeType.Absolute, Appearance.Px(43)));
+                layout.RowStyles.Add(new RowStyle(SizeType.Absolute, Appearance.Px(25)));
                 layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
                 layout.RowStyles.Add(new RowStyle(SizeType.Absolute, Appearance.Px(40)));
                 editor.Controls.Add(layout);
 
-                var input = new TextBox
+                layout.Controls.Add(new Label { Text = "标题", AutoSize = true, Margin = Padding.Empty }, 0, 0);
+                var editTitle = CreateInput("EditTaskTitle", "请输入标题", TitleLimit);
+                editTitle.Text = item.Title;
+                layout.Controls.Add(CreateField(editTitle, Appearance.Insets(0, 0, 0, 7)), 0, 1);
+
+                layout.Controls.Add(new Label { Text = "备注（可选）", AutoSize = true, Margin = Padding.Empty }, 0, 2);
+                var editNote = new TextBox
                 {
-                    Name = "EditNote",
+                    Name = "EditTaskNote",
                     AccessibleName = "备注",
                     Text = item.Note,
-                    MaxLength = 2000,
+                    MaxLength = NoteLimit,
                     Multiline = true,
                     AcceptsReturn = true,
                     ScrollBars = ScrollBars.Vertical,
-                    Dock = DockStyle.Fill,
-                    Margin = Padding.Empty
+                    BorderStyle = BorderStyle.None,
+                    BackColor = Color.White,
+                    ForeColor = Appearance.Ink,
+                    Dock = DockStyle.Fill
                 };
-                layout.Controls.Add(input, 0, 0);
+                layout.Controls.Add(CreateField(editNote, Padding.Empty), 0, 3);
 
                 var buttons = new FlowLayoutPanel
                 {
@@ -328,43 +341,49 @@ namespace QuickTodo
                     FlowDirection = FlowDirection.RightToLeft,
                     Margin = Appearance.Insets(0, 8, 0, 0)
                 };
-                layout.Controls.Add(buttons, 0, 1);
+                layout.Controls.Add(buttons, 0, 4);
                 var save = Appearance.Button("保存", true);
-                save.Name = "SaveNote";
+                save.Name = "SaveTaskEdit";
                 save.Size = Appearance.Size(72, 32);
                 save.Margin = Padding.Empty;
+                save.Enabled = !string.IsNullOrWhiteSpace(editTitle.Text);
+                editTitle.TextChanged += delegate { save.Enabled = !string.IsNullOrWhiteSpace(editTitle.Text); };
                 save.Click += delegate
                 {
-                    string original = item.Note;
-                    item.Note = input.Text.Trim();
-                    if (item.Note == original || SaveItems(editor))
+                    string originalTitle = item.Title;
+                    string originalNote = item.Note;
+                    item.Title = editTitle.Text.Trim();
+                    item.Note = editNote.Text.Trim();
+                    if ((item.Title == originalTitle && item.Note == originalNote) || SaveItems(editor))
                     {
                         editor.DialogResult = DialogResult.OK;
                     }
                     else
                     {
-                        item.Note = original;
+                        item.Title = originalTitle;
+                        item.Note = originalNote;
                     }
                 };
                 buttons.Controls.Add(save);
                 var cancel = Appearance.Button("取消", false);
+                cancel.Name = "CancelTaskEdit";
                 cancel.Size = save.Size;
                 cancel.Margin = Appearance.Insets(0, 0, 7, 0);
                 cancel.DialogResult = DialogResult.Cancel;
                 buttons.Controls.Add(cancel);
                 editor.AcceptButton = save;
                 editor.CancelButton = cancel;
-                editor.ActiveControl = input;
-                editor.Shown += delegate { input.SelectionStart = input.TextLength; };
+                editor.ActiveControl = editTitle;
+                editor.Shown += delegate { editTitle.SelectAll(); };
 
-                EditingNote = true;
+                EditingTask = true;
                 try
                 {
-                    editor.ShowDialog(this);
+                    return editor.ShowDialog(this) == DialogResult.OK;
                 }
                 finally
                 {
-                    EditingNote = false;
+                    EditingTask = false;
                 }
             }
         }
@@ -409,12 +428,13 @@ namespace QuickTodo
     internal sealed class TaskRow : Panel
     {
         private readonly TodoItem item;
+        private readonly TaskCheckBox check;
         private readonly Label title;
         private readonly Label note;
-        private readonly Button noteButton;
+        private readonly Button editButton;
         private readonly Button deleteButton;
 
-        internal TaskRow(TodoItem item, Func<bool> save, Action<TodoItem> editNote, Action<TaskRow> delete)
+        internal TaskRow(TodoItem item, Func<bool> save, Func<TodoItem, bool> editTask, Action<TaskRow> delete)
         {
             this.item = item;
             BackColor = Color.White;
@@ -423,16 +443,14 @@ namespace QuickTodo
             DragHandle = new TaskDragHandle
             {
                 Name = "TaskDragHandle",
-                AccessibleName = "拖动调整顺序，" + item.Title,
                 Location = new Point(Appearance.Px(4), Appearance.Px(6)),
                 Size = Appearance.Size(26, 32)
             };
             Controls.Add(DragHandle);
 
-            var check = new TaskCheckBox
+            check = new TaskCheckBox
             {
                 Name = "TaskCompleted",
-                AccessibleName = item.Title,
                 Checked = item.Completed,
                 Cursor = Cursors.Hand,
                 Location = new Point(Appearance.Px(34), Appearance.Px(9)),
@@ -443,7 +461,6 @@ namespace QuickTodo
             title = new Label
             {
                 AutoSize = true,
-                Text = item.Title,
                 Location = new Point(Appearance.Px(60), Appearance.Px(11)),
                 UseMnemonic = false
             };
@@ -458,15 +475,13 @@ namespace QuickTodo
             };
             Controls.Add(note);
 
-            noteButton = Appearance.Button("备注", false);
-            noteButton.Name = "TaskNoteButton";
-            noteButton.AccessibleName = "编辑备注，" + item.Title;
-            noteButton.Size = Appearance.Size(46, 30);
-            Controls.Add(noteButton);
+            editButton = Appearance.Button("编辑", false);
+            editButton.Name = "EditTask";
+            editButton.Size = Appearance.Size(46, 30);
+            Controls.Add(editButton);
 
             deleteButton = Appearance.Button("删除", false);
             deleteButton.Name = "DeleteTask";
-            deleteButton.AccessibleName = "删除待办，" + item.Title;
             deleteButton.Size = Appearance.Size(46, 30);
             deleteButton.ForeColor = Appearance.DeleteInk;
             deleteButton.FlatAppearance.MouseOverBackColor = Color.FromArgb(250, 237, 235);
@@ -485,17 +500,19 @@ namespace QuickTodo
                     item.Completed = !check.Checked;
                     check.Checked = item.Completed;
                 }
-                UpdateTitle();
-            };
-
-            noteButton.Click += delegate
-            {
-                editNote(item);
-                UpdateNote();
+                UpdateCompletionStyle();
                 FitWidth(Width);
             };
-            UpdateTitle();
-            UpdateNote();
+
+            editButton.Click += delegate
+            {
+                if (editTask(item))
+                {
+                    UpdateText();
+                }
+            };
+            UpdateCompletionStyle();
+            UpdateText();
         }
 
         internal Control DragHandle { get; private set; }
@@ -505,25 +522,30 @@ namespace QuickTodo
             Width = width;
             int buttonTop = Appearance.Px(7);
             deleteButton.Location = new Point(width - deleteButton.Width - Appearance.Px(5), buttonTop);
-            noteButton.Location = new Point(deleteButton.Left - noteButton.Width - Appearance.Px(2), buttonTop);
-            var textSize = new Size(Math.Max(Appearance.Px(20), noteButton.Left - title.Left - Appearance.Px(6)), 0);
+            editButton.Location = new Point(deleteButton.Left - editButton.Width - Appearance.Px(2), buttonTop);
+            var textSize = new Size(Math.Max(Appearance.Px(20), editButton.Left - title.Left - Appearance.Px(6)), 0);
             title.MaximumSize = textSize;
             note.MaximumSize = textSize;
             note.Location = new Point(title.Left, title.Bottom + Appearance.Px(3));
             Height = Math.Max(Appearance.Px(44), (note.Text.Length != 0 ? note.Bottom : title.Bottom) + Appearance.Px(12));
         }
 
-        private void UpdateTitle()
+        private void UpdateCompletionStyle()
         {
             title.Font = item.Completed ? Appearance.Completed : Appearance.Text;
             title.ForeColor = item.Completed ? Appearance.SecondaryInk : Appearance.Ink;
-            FitWidth(Width);
         }
 
-        private void UpdateNote()
+        private void UpdateText()
         {
+            title.Text = item.Title;
             note.Text = item.Note ?? string.Empty;
             note.Visible = note.Text.Length != 0;
+            check.AccessibleName = item.Title;
+            DragHandle.AccessibleName = "拖动调整顺序，" + item.Title;
+            editButton.AccessibleName = "编辑待办，" + item.Title;
+            deleteButton.AccessibleName = "删除待办，" + item.Title;
+            FitWidth(Width);
         }
     }
 
